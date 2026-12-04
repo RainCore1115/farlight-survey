@@ -1,23 +1,27 @@
-// FARLIGHT SURVEY — hand-in program for the make.fun space exploration bounty.
+// FARLIGHT SURVEY — the hand-in program for this entry.
 //
-// What this entry is: a Newtonian survey game (game/) in which the player pilots the
-// survey ship Farlight through a procedurally generated star sector — the Kestrel Reach
-// — scanning fourteen uncharted planets, recovering fuel caches, triangulating three
-// hidden anomaly signals, and banking 120 units of survey data before docking back at
-// the ring station Anchorage Cairn. The game is plain static files (canvas 2D, ES
-// modules, no libraries, no network requests), so it runs offline from any static server.
+// The game this program hands in is a Newtonian survey game: the player
+// flies the survey ship Farlight through a procedurally generated sector,
+// the Kestrel Reach, holds station beside fourteen uncharted planets to
+// scan them, siphons fuel from drifting canisters, triangulates three
+// hidden anomaly signals, and banks 120 units of survey data before
+// docking back at the ring station Anchorage Cairn. It is plain static
+// files — canvas 2D, ES modules, no libraries, no network requests — so
+// it plays offline from any static file server.
 //
-// What this program does: it copies game/ and screenshots/ from beside this file into
-// /output (or $MAKEFUN_OUTPUT_DIR outside the grader) and writes /output/dossier.json
-// with buildDossier from the vendored make.fun library (vendor/makefun-game.ts), exactly
-// as the kit's starter does. The dossier is byte-for-byte reproducible: running this
-// program twice over the same repository writes identical bytes, which the gate checks.
+// This program copies game/ and screenshots/ from beside this file into
+// /output (or $MAKEFUN_OUTPUT_DIR when run outside the grader) and writes
+// /output/dossier.json with buildDossier from the vendored make.fun
+// library (vendor/makefun-game.ts). The dossier is byte-for-byte
+// reproducible: two runs over the same repository write identical bytes,
+// which is what the entry gate checks.
 //
-// Repository layout: game/index.html opens the game; game/src/ holds one module per job
-// (config, random, world, log, input, audio, render, main, shots); screenshots/ holds
-// four real renders of the game (title, flight, discovery, mission complete); serve.ts
-// serves game/ locally for play-testing; shots.json names the four screenshot poses the
-// shot tooling captures. LICENSE is MIT.
+// Repository layout: game/index.html opens the game; game/src/ holds one
+// module per job (config, random, world, log, input, audio, render, main,
+// shots); screenshots/ holds four real renders of the game (title screen,
+// flight, discovery, mission complete); serve.ts serves game/ locally for
+// play-testing; shots.json names the four screenshot poses the shot
+// tooling captures. LICENSE is MIT.
 //
 // A working best-game-01 entry (Node 22, standard library only): the game is this
 // directory's game/ folder, plain static files a desktop browser loads offline

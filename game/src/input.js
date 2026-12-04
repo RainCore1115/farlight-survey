@@ -1,148 +1,78 @@
-// Keyboard and pointer input. Action names mask raw key codes so gameplay code never sees them.
-// confirm / restart / mute are edge-triggered: consume() returns true once per press within a short window.
+// FARLIGHT SURVEY — keyboard and mouse input.
+// One object owns every key the game listens to, so the state machine
+// never touches DOM events directly. Held keys answer isDown();
+// edge-triggered actions (confirm / restart / mute) answer consume(),
+// which fires once per press no matter how long the key is held.
+// Holding the mouse button means "steer toward the pointer and thrust".
 
-const EDGE_TRIGGER_WINDOW_MS = 280;
-
-const KEY_ACTIONS = {
-  KeyW: ['thrust'],
-  ArrowUp: ['thrust'],
-  KeyA: ['left'],
-  ArrowLeft: ['left'],
-  KeyD: ['right'],
-  ArrowRight: ['right'],
-  KeyS: ['brake'],
-  ArrowDown: ['brake'],
-  KeyE: ['scan'],
-  Space: ['scan', 'confirm'],
-  Enter: ['confirm'],
-  KeyR: ['restart'],
-  KeyM: ['mute']
+const KEYMAP = {
+  thrust: ['KeyW', 'ArrowUp'],
+  left: ['KeyA', 'ArrowLeft'],
+  right: ['KeyD', 'ArrowRight'],
+  brake: ['KeyS', 'ArrowDown'],
+  scan: ['KeyE', 'Space'],
+  confirm: ['Enter', 'NumpadEnter'],
+  restart: ['KeyR'],
+  mute: ['KeyM']
 };
 
-const ACTION_KEYS = {};
-for (const code of Object.keys(KEY_ACTIONS)) {
-  for (const action of KEY_ACTIONS[code]) {
-    if (!ACTION_KEYS[action]) ACTION_KEYS[action] = [];
-    ACTION_KEYS[action].push(code);
-  }
-}
+// Keys whose default browser behaviour would scroll the page or worse.
+const SWALLOW = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
 
 export function createInput(canvas) {
-  const keys = new Set();
-  const armed = new Map();
+  const held = new Set();
+  const edges = new Set();
   const mouse = { x: 0, y: 0, down: false };
-  let clicked = false;
 
-  function arm(action) {
-    armed.set(action, Date.now());
-  }
-
-  function setPointer(event) {
-    const rect = canvas.getBoundingClientRect();
-    mouse.x = event.clientX - rect.left;
-    mouse.y = event.clientY - rect.top;
-  }
-
-  function isDown(action) {
-    const codes = ACTION_KEYS[action];
-    if (!codes) return false;
-    for (const code of codes) {
-      if (keys.has(code)) return true;
-    }
-    return false;
-  }
-
-  function consume(action) {
-    const at = armed.get(action);
-    if (at === undefined) return false;
-    armed.delete(action);
-    return Date.now() - at <= EDGE_TRIGGER_WINDOW_MS;
-  }
-
-  function consumeClick() {
-    const was = clicked;
-    clicked = false;
-    return was;
-  }
-
-  function onKeyDown(event) {
-    const actions = KEY_ACTIONS[event.code];
-    if (!actions) return;
-    event.preventDefault();
-    keys.add(event.code);
-    if (event.repeat) return;
-    for (const action of actions) arm(action);
-  }
-
-  function onKeyUp(event) {
-    if (KEY_ACTIONS[event.code]) {
-      event.preventDefault();
-      keys.delete(event.code);
+  function onDown(e) {
+    if (SWALLOW.has(e.code)) e.preventDefault();
+    if (e.repeat) return;
+    held.add(e.code);
+    for (const [action, codes] of Object.entries(KEYMAP)) {
+      if (codes.includes(e.code)) edges.add(action);
     }
   }
 
-  function onPointerDown(event) {
-    if (event.button !== undefined && event.button !== 0) return;
-    setPointer(event);
-    mouse.down = true;
-    clicked = true;
-    arm('confirm');
-    arm('restart');
-    if (canvas.setPointerCapture && event.pointerId !== undefined) {
-      try {
-        canvas.setPointerCapture(event.pointerId);
-      } catch {
-        /* capture is a nicety */
-      }
-    }
-    event.preventDefault();
-  }
-
-  function onPointerMove(event) {
-    setPointer(event);
-  }
-
-  function onPointerUp(event) {
-    if (event.button !== undefined && event.button !== 0) return;
-    mouse.down = false;
+  function onUp(e) {
+    held.delete(e.code);
   }
 
   function onBlur() {
-    keys.clear();
-    armed.clear();
+    held.clear();
     mouse.down = false;
   }
 
-  function onContextMenu(event) {
-    event.preventDefault();
+  function trackMouse(e) {
+    const rect = canvas.getBoundingClientRect();
+    mouse.x = e.clientX - rect.left;
+    mouse.y = e.clientY - rect.top;
   }
 
-  window.addEventListener('keydown', onKeyDown, { passive: false });
-  window.addEventListener('keyup', onKeyUp, { passive: false });
+  window.addEventListener('keydown', onDown);
+  window.addEventListener('keyup', onUp);
   window.addEventListener('blur', onBlur);
-  canvas.addEventListener('pointerdown', onPointerDown, { passive: false });
-  window.addEventListener('pointermove', onPointerMove, { passive: true });
-  window.addEventListener('pointerup', onPointerUp, { passive: true });
-  window.addEventListener('pointercancel', onPointerUp, { passive: true });
-  canvas.addEventListener('contextmenu', onContextMenu);
+  canvas.addEventListener('mousemove', trackMouse);
+  canvas.addEventListener('mousedown', (e) => {
+    trackMouse(e);
+    mouse.down = true;
+    edges.add('confirm');
+  });
+  canvas.addEventListener('mouseup', () => { mouse.down = false; });
+  canvas.addEventListener('mouseleave', () => { mouse.down = false; });
 
   return {
-    mouse,
-    keys,
-    isDown,
-    consume,
-    consumeClick,
-    dispose() {
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('blur', onBlur);
-      canvas.removeEventListener('pointerdown', onPointerDown);
-      window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('pointerup', onPointerUp);
-      window.removeEventListener('pointercancel', onPointerUp);
-      canvas.removeEventListener('contextmenu', onContextMenu);
-      keys.clear();
-      armed.clear();
-    }
+    isDown(action) {
+      const codes = KEYMAP[action] || [];
+      return codes.some((c) => held.has(c));
+    },
+    // Edge-triggered: true once per press, then consumed.
+    consume(action) {
+      if (edges.has(action)) {
+        edges.delete(action);
+        return true;
+      }
+      return false;
+    },
+    mouse
   };
 }

@@ -1,289 +1,102 @@
-// src/random.js — FARLIGHT SURVEY
-// Seeded RNG plus procedural naming and survey-flavour text.
-// No imports. No Math.random anywhere.
+// FARLIGHT SURVEY — seeded randomness and procedural naming.
+// Everything in this file is deterministic: the same seed always builds
+// the same sector, the same planet names and the same survey findings.
+// No Math.random anywhere in the game; this module is the only source
+// of chance, and it is driven entirely by the seed it is handed.
 
-/* ------------------------------------------------------------------ */
-/* Seeded generator                                                    */
-/* ------------------------------------------------------------------ */
-
-/**
- * Create a deterministic mulberry32 generator.
- * @param {number|string} seed
- * @returns {{next:()=>number, range:(a:number,b:number)=>number, int:(a:number,b:number)=>number, pick:<T>(arr:T[])=>T, chance:(p:number)=>boolean}}
- */
+// Mulberry32: small, fast, and good enough for a game sector.
 export function makeRng(seed) {
-  let a = (seed >>> 0) || 0x9e3779b9;
-
+  let s = (seed >>> 0) || 0x9e3779b9;
   function next() {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    s |= 0;
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   }
-
   return {
     next,
-    range(a0, b0) {
-      return a0 + next() * (b0 - a0);
-    },
-    int(a0, b0) {
-      return a0 + Math.floor(next() * (b0 - a0 + 1));
-    },
-    pick(arr) {
-      return arr[Math.floor(next() * arr.length)];
-    },
-    chance(p) {
-      return next() < p;
-    },
+    range(a, b) { return a + next() * (b - a); },
+    int(a, b) { return a + Math.floor(next() * (b - a + 1)); },
+    pick(arr) { return arr[Math.floor(next() * arr.length)]; },
+    chance(p) { return next() < p; }
   };
 }
 
-/* ------------------------------------------------------------------ */
-/* Planet naming                                                       */
-/* ------------------------------------------------------------------ */
+// Planet names are assembled from invented syllables so every world in
+// every sector sounds surveyed rather than borrowed.
+const ONSETS = ['Oph', 'Wren', 'Jor', 'Ul', 'Kael', 'Thor', 'Mir', 'Ves', 'An', 'Cor', 'Bel', 'Zar', 'Sel', 'Tarn', 'Ith', 'Quen', 'Drav', 'Eol', 'Fen', 'Hal'];
+const VOWELS = ['a', 'ae', 'i', 'o', 'u', 'y', 'ia', 'eo'];
+const CODAS = ['reth', 'seth', 'nine', 'lis', 'dor', 'mir', 'ath', 'une', 'ora', 'eth', 'ion', 'ara', 'esh', 'ul', 'aan', 'oth'];
+const SECONDS = ['Minor', 'Prime', 'Veil', 'Deep', 'Far', 'High', 'Low', 'Crown'];
+const NUMERALS = ['II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX'];
 
-const ONSETS = [
-  'Oph', 'Wren', 'Jor', 'Ul', 'Kael', 'Thor', 'Mir', 'Ves', 'An', 'Cor',
-  'Thal', 'Yr', 'Sael', 'Bren', 'Dro', 'Ith', 'Kor', 'Lyr', 'Nym', 'Pyr',
-  'Quel', 'Rho', 'Syl', 'Tav', 'Umb', 'Vael', 'Xen', 'Zar', 'Ael', 'Bel',
-  'Cyn', 'Dae', 'Eph', 'Fen', 'Gal', 'Hyl', 'Iri', 'Jyn', 'Keth', 'Lom',
-  'Mor', 'Ner', 'Oss', 'Pel', 'Ryn', 'Sev', 'Tor', 'Ura', 'Vor', 'Wyl',
-  'Xar', 'Yth', 'Zel',
-];
-
-const MIDDLES = ['a', 'ae', 'i', 'o', 'u', 'y', 'ei', 'ou', 'ia', 'eo'];
-
-const CODAS = [
-  'reth', 'seth', 'nine', 'lis', 'dor', 'mir', 'ath', 'une', 'oth', 'ara',
-  'eth', 'is', 'on', 'ur', 'ael', 'ith', 'ora', 'yne', 'ash', 'ell',
-  'orn', 'yss', 'and', 'esk', 'iel', 'oph', 'ume', 'yr', 'aelis', 'onis',
-];
-
-const ROMAN = ['II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX'];
-
-const SECOND_WORDS = [
-  'Minor', 'Prime', 'Veil', 'Deep', 'Reach', 'Hollow',
-  'Rest', 'Shade', 'Drift', 'Cradle', 'Marrow', 'Hush',
-];
-
-function buildWord(rng) {
-  const onset = rng.pick(ONSETS);
-  const midCount = rng.chance(0.35) ? 2 : 1;
-  let mid = '';
-  for (let i = 0; i < midCount; i++) mid += rng.pick(MIDDLES);
-  const coda = rng.pick(CODAS);
-  const word = onset + mid + coda;
-  return word.charAt(0).toUpperCase() + word.slice(1);
-}
-
-/**
- * Invent an original planet name: 60% single word, 25% word + numeral,
- * 15% word + short poetic second word.
- * @param {ReturnType<typeof makeRng>} rng
- * @returns {string}
- */
 export function namePlanet(rng) {
-  const word = buildWord(rng);
+  const stem = rng.pick(ONSETS) + rng.pick(VOWELS) + rng.pick(CODAS);
+  const name = stem.charAt(0).toUpperCase() + stem.slice(1);
   const roll = rng.next();
-  if (roll < 0.6) return word;
-  if (roll < 0.85) return `${word} ${rng.pick(ROMAN)}`;
-  return `${word} ${rng.pick(SECOND_WORDS)}`;
+  if (roll < 0.6) return name;
+  if (roll < 0.85) return `${name} ${rng.pick(NUMERALS)}`;
+  return `${name} ${rng.pick(SECONDS)}`;
 }
 
-/* ------------------------------------------------------------------ */
-/* Survey findings                                                     */
-/* ------------------------------------------------------------------ */
-
+// One survey finding per planet type: a short title plus a single
+// evocative sentence, assembled from three clause pools per type so
+// no two scans read quite the same.
 const FINDINGS = {
   terran: {
-    atmo: [
-      'Thin nitrogen haze laced with argon',
-      'Warm oxygen mix under scattered cloud',
-      'Damp air heavy with carbon dioxide',
-      'Clear nitrogen sky with a faint ozone bite',
-    ],
-    surface: [
-      'a rolling basalt plain',
-      'a river-cut sedimentary basin',
-      'a moss-darkened granite shelf',
-      'a wind-scoured loess plateau',
-    ],
-    resource: [
-      'shallow aquifers test clean',
-      'ferrous sands read easily refined',
-      'lichen mats fix nitrogen in the soil',
-      'trace phosphates cluster near the delta',
-    ],
-    titles: ['Breathable valleys', 'River-cut basins', 'Temperate shelf', 'Ozone and moss'],
+    titles: ['Breathable valleys', 'Green continents', 'A second spring'],
+    air: ['Nitrogen-oxygen mix, breathable without a mask.', 'Clean air over wide river plains.', 'Mild skies, thin high cloud, steady rain.'],
+    ground: ['River deltas braid through green lowlands.', 'Forests climb the foothills in unbroken bands.', 'Meadows roll to a calm, shallow sea.'],
+    wealth: ['Soil organics are exceptionally rich.', 'Pollen on the wind; the biosphere is busy.', 'Fresh water is everywhere, and so is life.']
   },
-
   ocean: {
-    atmo: [
-      'Salt-laden mist beneath a low cloud deck',
-      'Humid air thick with water vapour',
-      'Cold spray driven off a restless sea',
-      'Warm fog of evaporated brine',
-    ],
-    surface: [
-      'a global ocean broken by black skerries',
-      'a shallow sunlit shelf of coral analogue',
-      'a deep trench system venting warm brine',
-      'a kelp-dark coastal current',
-    ],
-    resource: [
-      'dissolved deuterium reads rich',
-      'plankton blooms fix carbon at scale',
-      'hydrothermal vents yield metal salts',
-      'surface slicks show concentrated organics',
-    ],
-    titles: ['Restless shallows', 'Brine and skerries', 'Sunlit shelf', 'Deep current'],
+    titles: ['Endless shallows', 'Salt and current', 'A drowned world'],
+    air: ['Salt-laden mist beneath a low cloud deck.', 'Humid air, heavy with sea spray.', 'Thick cloud, warm rain, no dry land in sight.'],
+    ground: ['A kelp-dark coastal current runs for thousands of kilometres.', 'Shallow reefs glow faintly at night.', 'Waves roll unbroken around the whole globe.'],
+    wealth: ['Hydrothermal vents yield metal salts.', 'Plankton blooms stain the shallows gold.', 'The deep trenches hide warm, mineral-rich water.']
   },
-
   desert: {
-    atmo: [
-      'Dry dust haze carrying static charge',
-      'Hot silica wind under a pale sky',
-      'Thin carbon dioxide air',
-      'Gritty air thick with iron oxide',
-    ],
-    surface: [
-      'a dune sea marching to the horizon',
-      'a cracked playa of salt and clay',
-      'a wind-carved sandstone maze',
-      'a gravel plain of shattered stone',
-    ],
-    resource: [
-      'rare-earth grit concentrates in the lee',
-      'salt pans yield lithium brine',
-      'buried aquifers sit under the dunes',
-      'solar flux reads exceptional',
-    ],
-    titles: ['Silent dunes', 'Salt and clay', 'Wind-carved stone', 'Sun-hammered flats'],
+    titles: ['Silent dunes', 'Glass and sand', 'The dry belt'],
+    air: ['Thin carbon dioxide air over a gravel plain.', 'Dry wind, dust fine as flour.', 'The sky is pale and the air is still.'],
+    ground: ['Shattered stone; buried aquifers sit under the dunes.', 'Dune seas march in long parallel ridges.', 'Cracked salt flats stretch to every horizon.'],
+    wealth: ['Impact glass is rich in nickel.', 'Old riverbeds hold veins of copper.', 'The deep sand hides water ice in lenses.']
   },
-
   ice: {
-    atmo: [
-      'Freezing mist of methane and water ice',
-      'Crystalline fog under an auroral glow',
-      'Thin nitrogen air at cryogenic cold',
-      'Diamond dust drifting on still air',
-    ],
-    surface: [
-      'a fractured crust of blue-grey ice',
-      'a glacier field split by pressure ridges',
-      'a frozen sea of chaotic plates',
-      'a snow-buried volcanic plateau',
-    ],
-    resource: [
-      'geysers vent clean hydrogen in the long night',
-      'ice cores hold trapped noble gases',
-      'brine pockets stay liquid at depth',
-      'clathrates read dense and stable',
-    ],
-    titles: ['Frozen vents', 'Blue-grey crust', 'Pressure ridges', 'Long night'],
+    titles: ['Frozen methane', 'The white plain', 'Geysers at night'],
+    air: ['Freezing mist of methane and water ice.', 'Thin, bitter air over a fractured crust.', 'Cold so deep the sky itself seems brittle.'],
+    ground: ['A frozen haze cap over an increasingly hot interior.', 'Pressure ridges cross the ice like old scars.', 'The crust flexes; geysers vent clean hydrogen.'],
+    wealth: ['Clean hydrogen vents in the long night.', 'Methane lakes mirror the stars.', 'The ice holds trapped gases worth the drilling.']
   },
-
   volcanic: {
-    atmo: [
-      'Sulphur haze lit by lava glow',
-      'Ash-choked air with an acid bite',
-      'Thick carbon dioxide from glowing vents',
-      'Smoke and cinder drifting on hot wind',
-    ],
-    surface: [
-      'a basalt plain of fresh flows',
-      'a caldera rim of shattered obsidian',
-      'a lava tube field still warm',
-      'a cinder cone slope of loose scoria',
-    ],
-    resource: [
-      'thermal gradients read harvestable',
-      'rare metals pool in the melt',
-      'sulphur deposits crust the vents',
-      'geothermal flux is exceptional',
-    ],
-    titles: ['Lava-lit haze', 'Fresh flows', 'Caldera rim', 'Thermal wealth'],
+    titles: ['Lava-lit haze', 'The burning belt', 'Ash and ember'],
+    air: ['A corrosive haze lit from below by lava glow.', 'Sulphur stink on a hot wind.', 'Ash falls like slow snow over the flows.'],
+    ground: ['Local heat plumes exceed four hundred degrees.', 'Fresh flows pave the lowlands in black glass.', 'Calderas breathe; the ground trembles hourly.'],
+    wealth: ['Rare metals pool in the melt.', 'Obsidian fields hide gem-grade crystals.', 'The lava carries ore to the surface for free.']
   },
-
   gas: {
-    atmo: [
-      'A band of ammonia cloud shearing fast',
-      'Hydrogen haze streaked with methane',
-      'Turbulent storm cells in the upper deck',
-      'Cold helium wind at the cloud tops',
-    ],
-    surface: [
-      'a pressure sea with no floor',
-      'a shear zone of racing belts',
-      'a storm oval wider than a continent',
-      'a calm band above the deep',
-    ],
-    resource: [
-      'helium-3 reads abundant',
-      'atmospheric deuterium is easily skimmed',
-      'storm energy is immense',
-      'organic haze yields complex hydrocarbons',
-    ],
-    titles: ['Storm belts', 'Skimmable deck', 'Ammonia bands', 'Pressure sea'],
+    titles: ['Banded giant', 'Storms in amber', 'The ringed deep'],
+    air: ['A deep atmosphere banded in amber and cream.', 'Winds here outrun sound; the clouds never rest.', 'Hydrogen haze over a crushing, unseen deep.'],
+    ground: ['A storm wider than worlds turns slowly below.', 'Bands of cloud shear past each other for centuries.', 'Lightning walks the cloud decks day and night.'],
+    wealth: ['Helium-3 rides the upper winds.', 'The rings hold ice rich in volatiles.', 'Storm churn brings rare gases within reach.']
   },
-
   barren: {
-    atmo: [
-      'Trace argon over vacuum-bright ground',
-      'No measurable atmosphere',
-      'Thin outgassed haze of radon',
-      'Faint dust exosphere',
-    ],
-    surface: [
-      'a cratered regolith plain',
-      'a rubble field of impact ejecta',
-      'a scarred highland of old basalt',
-      'a regolith slope of glassy beads',
-    ],
-    resource: [
-      'regolith holds extractable oxygen',
-      'impact glass is rich in nickel',
-      'buried ice reads possible at the poles',
-      'thorium traces show in the spectra',
-    ],
-    titles: ['Cratered regolith', 'Impact glass', 'Vacuum-bright ground', 'Old basalt'],
+    titles: ['Scarred rock', 'The quiet moon-world', 'Crater fields'],
+    air: ['Almost no air; the sky is black at noon.', 'A wisp of argon, too thin to matter.', 'Vacuum, and dust that never settles.'],
+    ground: ['Ancient craters overlap like thumbprints.', 'Regolith dust, grey and fine as ash.', 'Boulder fields stretch between old impact scars.'],
+    wealth: ['Nickel-iron lies scattered on the surface.', 'The craters expose deep, untouched rock.', 'Ilmenite sands run in dark streaks.']
   },
-
   jungle: {
-    atmo: [
-      'Hot humid air heavy with spores',
-      'Warm oxygen-rich mist',
-      'Damp air thick with pollen',
-      'Steamy haze under a green canopy',
-    ],
-    surface: [
-      'a dense canopy of dark foliage',
-      'a root-tangled floodplain',
-      'a fern-choked river valley',
-      'a tiered forest of giant analogues',
-    ],
-    resource: [
-      'biomass reads dense and fast-growing',
-      'soil organics are exceptionally rich',
-      'medicinal alkaloids appear in the spectra',
-      'canopy fruit sugars test edible',
-    ],
-    titles: ['Green canopy', 'Spore-heavy air', 'Root-tangled flood', 'Edible sugars'],
-  },
+    titles: ['Canopy without end', 'The green furnace', 'Spore and vine'],
+    air: ['Hot humid air heavy with spores.', 'The air is thick, sweet, and faintly electric.', 'Mist hangs under a canopy that never thins.'],
+    ground: ['A tiered forest of giant analogues.', 'Vines bridge the canopy in tangled roads.', 'The undergrowth glows softly after rain.'],
+    wealth: ['Soil organics are exceptionally rich.', 'The canopy hides fruiting bodies by the ton.', 'Resins here would fetch a price back home.']
+  }
 };
 
-/**
- * Produce one deterministic survey finding for a scanned planet.
- * @param {ReturnType<typeof makeRng>} rng
- * @param {'terran'|'ocean'|'desert'|'ice'|'volcanic'|'gas'|'barren'|'jungle'} type
- * @returns {{title:string, text:string}}
- */
 export function describePlanet(rng, type) {
   const pool = FINDINGS[type] || FINDINGS.barren;
-  const atmo = rng.pick(pool.atmo);
-  const surface = rng.pick(pool.surface);
-  const resource = rng.pick(pool.resource);
   const title = rng.pick(pool.titles);
-  return { title, text: `${atmo} over ${surface}; ${resource}.` };
+  const text = `${rng.pick(pool.air)} ${rng.pick(pool.ground)} ${rng.pick(pool.wealth)}`;
+  return { title, text };
 }
